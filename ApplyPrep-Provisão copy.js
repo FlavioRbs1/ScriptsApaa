@@ -6,11 +6,12 @@ define(['N/record', 'N/search', 'N/log'], function(record, search, log) {
 
     function afterSubmit(context) {
         try {
-            var appRecord = context.newRecord;
+            var isDelete = (context.type === context.UserEventType.DELETE);
 
-            // Valor total do Vendor Prepayment Application
+            var appRecord = isDelete ? context.oldRecord : context.newRecord;
             var totalApplied = parseFloat(appRecord.getValue({ fieldId: 'applied' })) || 0;
-            log.debug('Total do pré-pagamento', totalApplied);
+
+            log.debug(isDelete ? 'Estornando pré-pagamento' : 'Aplicando pré-pagamento', totalApplied);
 
             // Sublista Bill
             var lineCount = appRecord.getLineCount({ sublistId: 'bill' });
@@ -35,7 +36,7 @@ define(['N/record', 'N/search', 'N/log'], function(record, search, log) {
                         continue;
                     }
 
-                    log.debug('Fatura aplicada', billId);
+                    log.debug('Fatura vinculada', billId);
 
                     // Buscar provisões relacionadas
                     var provSearch = search.create({
@@ -54,21 +55,38 @@ define(['N/record', 'N/search', 'N/log'], function(record, search, log) {
 
                     provSearch.run().each(function(result) {
                         var provId = result.getValue('internalid');
-                        var existingValue = parseFloat(result.getValue('custbody_prepgto_aplicado') || 0);
-                        var existingValueAplicar = parseFloat(result.getValue('custbody_prepgto_a_aplicar') || 0);
-                        var aPagar =  parseFloat(result.getValue('custbody_saldo_pagar') || 0);
-                        var aplicado = existingValue + totalApplied
-                        var saldoApagar = aPagar - (aplicado - existingValueAplicar)
-                        log.debug('Provisão encontrada', { provId: provId, tranid: result.getValue('tranid') });
+                        var appliedBefore = parseFloat(result.getValue('custbody_prepgto_aplicado') || 0);
+                        var aplicarBefore = parseFloat(result.getValue('custbody_prepgto_a_aplicar') || 0);
+                        var saldoBefore   = parseFloat(result.getValue('custbody_saldo_pagar') || 0);
 
-                        // Atualiza custbody_prepgto_aplicado
+                        var novoAplicado, novoAplicar, novoSaldo;
+
+                        if (isDelete) {
+                            // ESTORNA valores
+                            novoAplicado = appliedBefore - totalApplied;
+                            novoAplicar  = aplicarBefore - totalApplied;
+                            novoSaldo    = saldoBefore + totalApplied;
+                        } else {
+                            // APLICA valores
+                            novoAplicado = appliedBefore + totalApplied;
+                            novoAplicar  = aplicarBefore + totalApplied;
+                            novoSaldo    = saldoBefore - totalApplied;
+                        }
+
+                        log.debug('Atualizando provisão', {
+                            provId: provId,
+                            antes: { aplicado: appliedBefore, aplicar: aplicarBefore, saldo: saldoBefore },
+                            depois: { aplicado: novoAplicado, aplicar: novoAplicar, saldo: novoSaldo }
+                        });
+
+                        // Atualiza a provisão
                         record.submitFields({
                             type: 'customtransaction_provisaocontratos',
                             id: provId,
                             values: {
-                                custbody_prepgto_aplicado: aplicado,
-                                custbody_prepgto_a_aplicar: aplicado - existingValueAplicar,
-                                custbody_saldo_pagar: saldoApagar
+                                custbody_prepgto_aplicado: novoAplicado,
+                                custbody_prepgto_a_aplicar: novoAplicar,
+                                custbody_saldo_pagar: novoSaldo
                             },
                             options: { enableSourcing: false, ignoreMandatoryFields: true }
                         });

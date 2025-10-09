@@ -90,13 +90,21 @@ define(['N/record', 'N/log', 'N/search'], function (record, log, search) {
                     provId: prov.id,
                     total: total
                 });
+                var existingIds = record.load({
+                    type: 'customtransaction_provisaocontratos',
+                    id: prov.id,
+                    isDynamic: false
+                }).getValue({ fieldId: 'custbody27' }) || '';
+
+                // Adiciona o novo ID, separando por vírgula se já houver algum valor
+                var updatedIds = existingIds ? existingIds + ',' + prepaymentRecord.id : prepaymentRecord.id;
 
                 record.submitFields({
                     type: 'customtransaction_provisaocontratos',
                     id: prov.id,
                     values: {
                         custbody_prepgto_a_aplicar: total,
-                        custbody27:prepaymentRecord.id
+                        custbody27:updatedIds
                     },
                     options: { enableSourcing: false, ignoreMandatoryFields: true }
                 });
